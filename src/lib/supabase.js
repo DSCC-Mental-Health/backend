@@ -4,9 +4,9 @@ const { createClient } = require('@supabase/supabase-js');
 
 // Builds Supabase clients for the API routes.
 //
-//  • createAuthClient()      — a fresh anon client used only to verify a token.
 //  • createUserClient(token) — a fresh client per request that sends the user's
-//                              token, so auth.uid() and row-level security apply.
+//                              Clerk session token, so requesting_user_id()
+//                              and row-level security apply.
 //  • getServiceClient()      — service-role client, used ONLY for the three
 //                              insight-generation functions. Never for user reads.
 //
@@ -19,10 +19,6 @@ function createSupabaseFactory(config, createClientImpl = createClient) {
   let serviceClient;
 
   return {
-    createAuthClient() {
-      return createClientImpl(config.supabaseUrl, config.supabaseAnonKey, { auth: NO_SESSION });
-    },
-
     createUserClient(accessToken) {
       return createClientImpl(config.supabaseUrl, config.supabaseAnonKey, {
         auth: NO_SESSION,
