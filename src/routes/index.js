@@ -4,7 +4,7 @@ const express = require('express');
 const { loadConfig } = require('../config');
 const { createLogger } = require('../lib/logger');
 const { ApiError } = require('../lib/errors');
-const { createClerkVerifier } = require('../lib/clerk');
+const { createClerkVerifier, createClerkAdmin } = require('../lib/clerk');
 const { createSupabaseFactory } = require('../lib/supabase');
 const { createAuthenticate } = require('../middleware/authenticate');
 const { requireRecruit } = require('../middleware/requireRecruit');
@@ -15,11 +15,13 @@ const { createToolsService } = require('../services/toolsService');
 const { createSupportService } = require('../services/supportService');
 const { createEventsService } = require('../services/eventsService');
 const { createJoinService } = require('../services/joinService');
+const { createAccountService } = require('../services/accountService');
 const { insightsRoutes } = require('./insights');
 const { toolsRoutes } = require('./tools');
 const { supportRoutes } = require('./support');
 const { eventsRoutes } = require('./events');
 const { joinRoutes } = require('./join');
+const { meRoutes } = require('./me');
 
 // Dependencies can be overridden (tests pass fakes for Clerk, Supabase and Claude).
 function buildDeps(overrides = {}) {
@@ -31,6 +33,8 @@ function buildDeps(overrides = {}) {
     now: overrides.now || (() => new Date()),
     reportError: overrides.reportError || null,
     clerk: overrides.clerk || createClerkVerifier(config),
+    // null when CLERK_SECRET_KEY isn't set; tests pass a fake or null.
+    clerkAdmin: 'clerkAdmin' in overrides ? overrides.clerkAdmin : createClerkAdmin(config),
     supabase: overrides.supabase || createSupabaseFactory(config),
     claude: overrides.claude || createClaudeClient({
       apiKey: config.anthropicApiKey,
@@ -51,6 +55,7 @@ function createApiRouter(overrides = {}) {
     support: createSupportService(deps),
     events: createEventsService(deps),
     join: createJoinService(deps),
+    account: createAccountService(deps),
   };
 
   const router = express.Router();
@@ -59,6 +64,7 @@ function createApiRouter(overrides = {}) {
   router.use(supportRoutes(ctx));
   router.use(eventsRoutes(ctx));
   router.use(joinRoutes(ctx));
+  router.use(meRoutes(ctx));
 
   // Unknown /api/* path.
   router.use((req, res, next) => next(new ApiError(404, 'NOT_FOUND', 'No such endpoint.')));

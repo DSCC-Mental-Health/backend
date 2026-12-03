@@ -67,3 +67,18 @@ function createClerkVerifier(config, verifyTokenImpl = verifyToken) {
 }
 
 module.exports = { createClerkVerifier, UNAVAILABLE_REASONS };
+
+// Clerk's Backend API, for the one thing the server does to a Clerk user:
+// deleting it (DELETE /api/me). Needs CLERK_SECRET_KEY; the JWT key alone
+// can only verify tokens. Returns null when there is no secret key, and the
+// route then refuses before deleting anything.
+function createClerkAdmin(config, createClerkClientImpl) {
+  if (!config.clerkSecretKey) return null;
+  const create = createClerkClientImpl || require('@clerk/backend').createClerkClient;
+  const client = create({ secretKey: config.clerkSecretKey });
+  return {
+    deleteUser: (userId) => client.users.deleteUser(userId),
+  };
+}
+
+module.exports.createClerkAdmin = createClerkAdmin;
