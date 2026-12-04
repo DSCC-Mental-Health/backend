@@ -14,7 +14,7 @@ const silent = { info() {}, warn() {}, error() {} };
 const MEMBERSHIP = { is_commander: false, company_id: 2, has_profile: true, support_preference: null };
 
 // Set per test.
-const state = { rpc: {}, calls: [], clerkDeleted: [], clerkError: null };
+const state = { rpc: {}, calls: [], clerkDeleted: [], clerkError: null, user: {}, getUserError: null };
 
 function clerkError(status) {
   const err = new Error('clerk');
@@ -42,6 +42,10 @@ async function start(clerkAdmin) {
 }
 
 const fakeAdmin = {
+  async getUser(userId) {
+    if (state.getUserError) throw state.getUserError;
+    return { id: userId, publicMetadata: {}, ...state.user };
+  },
   async deleteUser(userId) {
     state.clerkDeleted.push(userId);
     if (state.clerkError) throw state.clerkError;
@@ -62,8 +66,10 @@ after(async () => {
   await new Promise((resolve) => withoutKey.server.close(resolve));
 });
 
-function reset({ rpc = { delete_my_account: { data: 7, error: null } }, clerkErr = null } = {}) {
+function reset({ rpc = { delete_my_account: { data: 7, error: null } }, clerkErr = null, user = {}, getUserErr = null } = {}) {
   state.rpc = rpc;
+  state.user = user;
+  state.getUserError = getUserErr;
   state.calls.length = 0;
   state.clerkDeleted.length = 0;
   state.clerkError = clerkErr;
@@ -122,6 +128,30 @@ test('DELETE /me: a body naming another user is refused', async () => {
   const res = await del(withKey.base, { body: { userId: 'user_someone_else' } });
   assert.equal(res.status, 400);
   assert.equal(res.body.error.code, 'UNKNOWN_FIELD');
+  assert.equal(state.calls.length, 0);
+  assert.equal(state.clerkDeleted.length, 0);
+});
+
+test('DELETE /me: the demo account is refused and nothing is deleted', async () => {
+  reset({ user: { publicMetadata: { demo: true } } });
+  const res = await del(withKey.base);
+  assert.equal(res.status, 403);
+  assert.equal(res.body.error.code, 'DEMO_ACCOUNT');
+  assert.equal(state.calls.length, 0);
+  assert.equal(state.clerkDeleted.length, 0);
+});
+
+test('DELETE /me: a retry after the Clerk user is gone still finishes', async () => {
+  reset({ getUserErr: clerkError(404), clerkErr: clerkError(404) });
+  assert.deepEqual(await del(withKey.base), { status: 200, body: { deleted: true } });
+  assert.deepEqual(state.calls, ['delete_my_account']);
+});
+
+test('DELETE /me: Clerk failing on the demo check is a 502 and nothing is deleted', async () => {
+  reset({ getUserErr: clerkError(500) });
+  const res = await del(withKey.base);
+  assert.equal(res.status, 502);
+  assert.equal(res.body.error.code, 'ACCOUNT_DELETE_UNAVAILABLE');
   assert.equal(state.calls.length, 0);
   assert.equal(state.clerkDeleted.length, 0);
 });

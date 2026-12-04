@@ -14,6 +14,20 @@ const { requireObjectBody } = require('../lib/validate');
 // Password changes need no route: the app calls Clerk's
 // user.updatePassword() directly.
 
+async function isDemoAccount(clerkAdmin, userId, logger) {
+  try {
+    const user = await clerkAdmin.getUser(userId);
+    return Boolean(user && user.publicMetadata && user.publicMetadata.demo);
+  } catch (err) {
+    const status = err && typeof err.status === 'number' ? err.status : null;
+    // Already gone from Clerk (a retry after the rows were deleted): it isn't
+    // the demo account, which is never deleted. Carry on and finish.
+    if (status === 404) return false;
+    logger.error('account_delete_clerk_lookup_failed', { status });
+    throw new ApiError(502, 'ACCOUNT_DELETE_UNAVAILABLE', "Accounts can't be deleted right now. Try again later.");
+  }
+}
+
 function createAccountService({ logger, clerkAdmin }) {
   return {
     async deleteMe(req) {
@@ -24,6 +38,13 @@ function createAccountService({ logger, clerkAdmin }) {
       if (!clerkAdmin) {
         logger.warn('account_delete_unavailable', { reason: 'clerk-secret-key-missing' });
         throw new ApiError(503, 'ACCOUNT_DELETE_UNAVAILABLE', "Accounts can't be deleted right now. Try again later.");
+      }
+
+      // The shared demo account (scripts/demo-user.js) stays, whoever is
+      // trying the app with it. publicMetadata can only be set by the
+      // backend, so a user can't clear the flag themselves.
+      if (await isDemoAccount(clerkAdmin, req.auth.userId, logger)) {
+        throw new ApiError(403, 'DEMO_ACCOUNT', "The demo account can't be deleted.");
       }
 
       const { data: rows, error } = await req.db.rpc('delete_my_account');

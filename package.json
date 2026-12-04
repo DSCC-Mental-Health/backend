@@ -17,6 +17,7 @@
 	"scripts": {
 		"start": "node src/app.js",
 		"smoke": "node scripts/smoke.js",
+		"demo-user": "node scripts/demo-user.js",
 		"test": "NODE_ENV=test node --test"
 	},
 	"dependencies": {
