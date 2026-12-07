@@ -38,9 +38,13 @@ function clerkJwtKeyFromEnv(env) {
   return pem;
 }
 
+const DEFAULT_EMOTION_API_URL =
+  'https://router.huggingface.co/hf-inference/models/j-hartmann/emotion-english-distilroberta-base';
+
 function loadConfig(env = process.env) {
   const claudeTimeoutMs = intFromEnv(env, 'CLAUDE_TIMEOUT_MS', 30000, 5000, 120000);
   const leaseSeconds = intFromEnv(env, 'INSIGHTS_CLAIM_LEASE_SECONDS', 90, 30, 600);
+  const emotionTimeoutMs = intFromEnv(env, 'EMOTION_TIMEOUT_MS', 8000, 1000, 30000);
 
   return {
     // Sign-in is Clerk's. One of these two verifies session tokens (see
@@ -64,7 +68,14 @@ function loadConfig(env = process.env) {
     // The lock must outlive the slowest Claude call, or a second request
     // could start a duplicate generation.
     insightsLeaseSeconds: Math.max(leaseSeconds, Math.ceil(claudeTimeoutMs / 1000) + 30),
+
+    // Emotion label for journal entries (optional). Without the token,
+    // entries are saved with emotion_status 'skipped'. The token is a
+    // Hugging Face access token; the URL can point at a self-hosted copy.
+    emotionApiToken: env.EMOTION_API_TOKEN || null,
+    emotionApiUrl: env.EMOTION_API_URL || DEFAULT_EMOTION_API_URL,
+    emotionTimeoutMs,
   };
 }
 
-module.exports = { loadConfig };
+module.exports = { loadConfig, DEFAULT_EMOTION_API_URL };

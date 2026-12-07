@@ -16,14 +16,19 @@ const { createSupportService } = require('../services/supportService');
 const { createEventsService } = require('../services/eventsService');
 const { createJoinService } = require('../services/joinService');
 const { createAccountService } = require('../services/accountService');
+const { createEmotionClient } = require('../services/emotionClient');
+const { createCheckinsService } = require('../services/checkinsService');
+const { createJournalService } = require('../services/journalService');
 const { insightsRoutes } = require('./insights');
 const { toolsRoutes } = require('./tools');
 const { supportRoutes } = require('./support');
 const { eventsRoutes } = require('./events');
 const { joinRoutes } = require('./join');
 const { meRoutes } = require('./me');
+const { checkinsJournalRoutes } = require('./checkinsJournal');
 
-// Dependencies can be overridden (tests pass fakes for Clerk, Supabase and Claude).
+// Dependencies can be overridden (tests pass fakes for Clerk, Supabase, Claude
+// and the emotion classifier).
 function buildDeps(overrides = {}) {
   const config = overrides.config || loadConfig();
   const logger = overrides.logger || createLogger();
@@ -41,6 +46,12 @@ function buildDeps(overrides = {}) {
       model: config.anthropicModel,
       timeoutMs: config.claudeTimeoutMs,
     }),
+    emotion: overrides.emotion || createEmotionClient({
+      token: config.emotionApiToken,
+      url: config.emotionApiUrl,
+      timeoutMs: config.emotionTimeoutMs,
+      logger,
+    }),
   };
 }
 
@@ -56,6 +67,8 @@ function createApiRouter(overrides = {}) {
     events: createEventsService(deps),
     join: createJoinService(deps),
     account: createAccountService(deps),
+    checkins: createCheckinsService(deps),
+    journal: createJournalService(deps),
   };
 
   const router = express.Router();
@@ -65,6 +78,7 @@ function createApiRouter(overrides = {}) {
   router.use(eventsRoutes(ctx));
   router.use(joinRoutes(ctx));
   router.use(meRoutes(ctx));
+  router.use(checkinsJournalRoutes(ctx));
 
   // Unknown /api/* path.
   router.use((req, res, next) => next(new ApiError(404, 'NOT_FOUND', 'No such endpoint.')));

@@ -30,6 +30,11 @@ app.get("/debug-sentry", function mainHandler(req, res) {
 // GET  /api/join               POST /api/join/preview
 // POST /api/join               DELETE /api/join
 // DELETE /api/me               (deletes the account: data, then Clerk user)
+// GET  /api/moods
+// POST /api/checkins            GET  /api/checkins/today   GET /api/checkins
+// GET  /api/journal/prompt      POST /api/journal          GET /api/journal
+// GET  /api/journal/:id         PATCH /api/journal/:id     DELETE /api/journal/:id
+// POST /api/journal/:id/follow-up
 //
 // Sign-in is Clerk's: the app sends its Clerk session token as
 // "Authorization: Bearer <token>" and src/middleware/authenticate.js

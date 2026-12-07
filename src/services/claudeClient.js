@@ -108,6 +108,41 @@ function createClaudeClient({ apiKey, model, timeoutMs = 30000, fetchImpl = glob
       }
       return toolUse.input.cards;
     },
+
+    // One short piece of plain text (a journal prompt or follow-up question).
+    // Throws InsightGenerationError with a short code on any failure; the
+    // caller decides what to fall back to.
+    async generateText({ system, user, maxTokens = 200, timeout = Math.min(timeoutMs, 15000) }) {
+      let res;
+      try {
+        res = await fetchImpl(ANTHROPIC_URL, {
+          method: 'POST',
+          headers: {
+            'x-api-key': apiKey,
+            'anthropic-version': ANTHROPIC_VERSION,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }),
+          signal: AbortSignal.timeout(timeout),
+        });
+      } catch (err) {
+        const timedOut = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
+        throw new InsightGenerationError(timedOut ? 'CLAUDE_TIMEOUT' : 'CLAUDE_NETWORK');
+      }
+      if (!res.ok) throw new InsightGenerationError(`CLAUDE_HTTP_${res.status}`);
+
+      let body;
+      try {
+        body = await res.json();
+      } catch {
+        throw new InsightGenerationError('CLAUDE_BAD_JSON');
+      }
+      const text = Array.isArray(body && body.content)
+        ? body.content.filter((b) => b && b.type === 'text').map((b) => b.text).join('').trim()
+        : '';
+      if (!text) throw new InsightGenerationError('CLAUDE_NO_TEXT');
+      return text;
+    },
   };
 }
 
