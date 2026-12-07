@@ -1,47 +1,8 @@
--- =====================================================================
--- DSCC Mental Health App — 008: one check-in per day, journal, AI limit
---                              (Clerk sign-in) + account deletion
--- Run AFTER 001–007. Requires PostgreSQL 15+ (Supabase default).
--- How to run: Supabase dashboard → SQL Editor → New query → paste all → Run
---
--- This is the project doc "005_checkins_and_journal.sql", rewritten for
--- Clerk sign-in (see 005_clerk_user_ids.sql):
---   • the caller is public.requesting_user_id() (text), never auth.uid()
---   • user ids are text ('user_2abc…'), never uuid
---   • nothing references auth.users (Clerk users are not in it)
--- and it adds delete_my_account(), which DELETE /api/me calls.
---
--- • The whole file runs as ONE transaction: if anything fails, nothing changes.
--- • Safe to run more than once.
--- • Works whether or not the old doc 005 was already run by hand:
---     – journal_entries / ai_generation_usage with uuid user ids are
---       converted to text in place, and their links to auth.users dropped
---     – consume_ai_generation() is replaced with a text-id version
--- • No rows are deleted, except by delete_my_account() when a user calls it.
--- =====================================================================
---
--- What this adds (or fixes):
---   daily_checkins.checkin_date  – the Singapore calendar date of each check-in
---                                  (computed by the database, can't be faked)
---   one check-in per user per Singapore day (unique index → 409 in the API)
---   journal_entries              – created, or upgraded if it already exists
---   ai_generation_usage          – 20 AI generations per user per Singapore day
---   consume_ai_generation()      – atomic "use one of today's 20" check
---   claim/complete/release_journal_follow_up() – one follow-up per entry
---   delete_my_account()          – deletes every row the caller owns
---
--- Privacy (same rules as before):
---   • Journal entries and AI usage are readable only by their owner.
---     Commanders have no access. No commander policy is added anywhere.
---   • Emotion labels are for the recruit's own view only. Nothing in the
---     database reacts to them (no alerts, no escalation).
--- =====================================================================
+
 
 begin;
 
--- ---------------------------------------------------------------------
--- 0. Helpers for this run only (temporary, gone when the session ends)
--- ---------------------------------------------------------------------
+
 
 -- Adds a named constraint unless one with that name already exists.
 create function pg_temp.add_constraint_if_missing(p_table regclass, p_name text, p_definition text)
@@ -88,9 +49,6 @@ returns text language sql stable as $$
 $$;
 
 
--- ---------------------------------------------------------------------
--- 1. ONE CHECK-IN PER SINGAPORE DAY
--- ---------------------------------------------------------------------
 -- 001 allowed several check-ins a day. Before adding the unique rule, stop
 -- (and change nothing) if any user already has more than one on a day.
 do $$
@@ -512,16 +470,4 @@ grant  execute on function public.delete_my_account() to authenticated;
 
 commit;
 
--- =====================================================================
--- AFTER RUNNING
--- • In the backend repo, delete db/migrations/001_checkins_journal.sql
---   (an older draft: wrong table name `checkins`, and an ai_usage_log table
---   that this file's ai_generation_usage replaces).
--- • If an ai_usage_log table exists in the database from that draft, it is
---   no longer used. It is left in place; drop it once you're sure:
---     drop table if exists public.ai_usage_log;
---
--- HANDY QUERIES (not run automatically)
--- My check-in today:   select * from daily_checkins where user_id = requesting_user_id() and checkin_date = sg_today();
--- My AI use today:     select * from ai_generation_usage where user_id = requesting_user_id() and usage_date = sg_today();
--- =====================================================================
+
