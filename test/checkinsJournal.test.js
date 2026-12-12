@@ -24,7 +24,7 @@ const COMMANDER = { ...RECRUIT, is_commander: true, company_id: null };
 
 const ROW = {
   id: ENTRY_ID, entry_type: 'free_write', prompt: null, content: 'Long day.', mood_id: 3,
-  checkin_id: null, highkey_id: null, emotion_status: 'skipped', emotion_label: null, emotion_scores: null,
+  checkin_id: null, highkey_id: null, emotion_status: 'skipped', emotion_scores: null,
   ai_follow_up_consent: true, follow_up_question: null, follow_up_answer: null,
   created_at: '2026-12-07T12:00:00+00:00', updated_at: '2026-12-07T12:00:00+00:00',
 };
@@ -216,7 +216,7 @@ test('POST /journal stores a classified emotion with its status, model and time'
   const row = state.queries[0].payload;
   assert.equal(row.user_id, USER);
   assert.equal(row.emotion_status, 'classified');
-  assert.equal(row.emotion_label, 'joy');
+  assert.equal('emotion_label' in row, false, 'the label is worked out from the scores, not stored');
   assert.equal(row.emotion_model, 'j-hartmann/emotion-english-distilroberta-base');
   assert.equal(row.classified_at, NOW.toISOString());
   assert.equal(row.ai_follow_up_consent, false, 'consent is off unless asked for');
@@ -230,7 +230,7 @@ test('POST /journal with the classifier off or failing stores no label', async (
     assert.equal(res.status, 201);
     const row = state.queries[0].payload;
     assert.equal(row.emotion_status, status);
-    assert.equal(row.emotion_label, null);
+    assert.equal('emotion_label' in row, false);
     assert.equal(row.emotion_scores, null);
     assert.equal(row.ai_follow_up_consent, true);
     assert.deepEqual(res.body.entry.emotion, { status });
@@ -292,7 +292,7 @@ test('PATCH /journal/:id: new text is classified again; an answer needs a questi
   assert.equal(res.status, 200);
   const update = state.queries.find((q) => q.op === 'update');
   assert.equal(update.payload.emotion_status, 'failed');
-  assert.equal(update.payload.emotion_label, null);
+  assert.equal('emotion_label' in update.payload, false);
   assert.ok(has(update, 'eq', 'user_id', USER));
 
   res = await call('PATCH', `/journal/${ENTRY_ID}`, { followUpAnswer: 'Sleep.' });

@@ -5,7 +5,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createEmotionClient, parseScores, modelNameFromUrl } = require('../src/services/emotionClient');
+const { createEmotionClient, parseScores, topLabel, modelNameFromUrl } = require('../src/services/emotionClient');
 const { createClaudeClient } = require('../src/services/claudeClient');
 const { DEFAULT_EMOTION_API_URL, loadConfig } = require('../src/config');
 
@@ -18,6 +18,13 @@ test('Hugging Face scores: nested or flat lists, top label wins, unknown labels 
   assert.deepEqual(parseScores([{ label: 'Fear', score: 0.6 }, { label: 'sadness', score: 0.4 }]).label, 'fear');
   assert.equal(parseScores({ error: 'Model is loading' }), null);
   assert.equal(parseScores([]), null);
+});
+
+test('topLabel: highest score, ties to the alphabetically first label (same as SQL top_emotion)', () => {
+  assert.equal(topLabel({ joy: 0.9, fear: 0.1 }), 'joy');
+  assert.equal(topLabel({ sadness: 0.5, anger: 0.5 }), 'anger');
+  assert.equal(topLabel({}), null);
+  assert.equal(topLabel(null), null);
 });
 
 test('emotion client: skipped without a token, classified or failed with one', async () => {

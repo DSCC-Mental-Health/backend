@@ -36,10 +36,18 @@ function parseScores(body) {
       scores[label] = Number(item.score.toFixed(4));
     }
   }
-  const labels = Object.keys(scores);
+  const label = topLabel(scores);
+  return label ? { label, scores } : null;
+}
+
+// The label with the highest score, or null if there are none. Ties go to the
+// alphabetically first label, the same as public.top_emotion() in SQL. The
+// label isn't stored: it is always worked out from the scores (migration 009).
+function topLabel(scores) {
+  if (!scores || typeof scores !== 'object') return null;
+  const labels = Object.keys(scores).filter((k) => typeof scores[k] === 'number').sort();
   if (!labels.length) return null;
-  const top = labels.reduce((a, b) => (scores[b] > scores[a] ? b : a));
-  return { label: top, scores };
+  return labels.reduce((a, b) => (scores[b] > scores[a] ? b : a));
 }
 
 function createEmotionClient({ token, url, timeoutMs = 8000, logger, fetchImpl = globalThis.fetch }) {
@@ -76,4 +84,4 @@ function createEmotionClient({ token, url, timeoutMs = 8000, logger, fetchImpl =
   };
 }
 
-module.exports = { createEmotionClient, parseScores, modelNameFromUrl, LABELS };
+module.exports = { createEmotionClient, parseScores, topLabel, modelNameFromUrl, LABELS };
