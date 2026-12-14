@@ -38,9 +38,6 @@ function clerkJwtKeyFromEnv(env) {
   return pem;
 }
 
-const DEFAULT_EMOTION_API_URL =
-  'https://router.huggingface.co/hf-inference/models/j-hartmann/emotion-english-distilroberta-base';
-
 function loadConfig(env = process.env) {
   const claudeTimeoutMs = intFromEnv(env, 'CLAUDE_TIMEOUT_MS', 30000, 5000, 120000);
   const leaseSeconds = intFromEnv(env, 'INSIGHTS_CLAIM_LEASE_SECONDS', 90, 30, 600);
@@ -69,13 +66,12 @@ function loadConfig(env = process.env) {
     // could start a duplicate generation.
     insightsLeaseSeconds: Math.max(leaseSeconds, Math.ceil(claudeTimeoutMs / 1000) + 30),
 
-    // Emotion label for journal entries (optional). Without the token,
-    // entries are saved with emotion_status 'skipped'. The token is a
-    // Hugging Face access token; the URL can point at a self-hosted copy.
+    // Only the exact self-hosted endpoint approved by the operator may receive text.
     emotionApiToken: env.EMOTION_API_TOKEN || null,
-    emotionApiUrl: env.EMOTION_API_URL || DEFAULT_EMOTION_API_URL,
+    emotionApiUrl: env.EMOTION_API_URL || null,
+    approvedEmotionUrl: env.EMOTION_APPROVED_SELF_HOSTED_URL || null,
     emotionTimeoutMs,
   };
 }
 
-module.exports = { loadConfig, DEFAULT_EMOTION_API_URL };
+module.exports = { loadConfig };

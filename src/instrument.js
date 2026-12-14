@@ -6,6 +6,8 @@ const Sentry = require("@sentry/node");
 function scrubRequest(event) {
   if (event && event.request) {
     delete event.request.data;
+    delete event.request.query_string;
+    if (typeof event.request.url === 'string') event.request.url = event.request.url.split(/[?#]/)[0];
     delete event.request.cookies;
     if (event.request.headers) {
       for (const name of Object.keys(event.request.headers)) {
@@ -13,13 +15,18 @@ function scrubRequest(event) {
       }
     }
   }
+  if (event) {
+    delete event.user;
+    delete event.breadcrumbs;
+    delete event.extra;
+  }
   return event;
 }
 
 Sentry.init({
-  dsn: process.env.SENTRY_DSN || "https://af895d3d5d7b981fae24ddc95bb6d70d@o4507685694210048.ingest.us.sentry.io/4511953439948800",
+  dsn: process.env.SENTRY_DSN,
   // Tests must not report to the real Sentry project.
-  enabled: process.env.NODE_ENV !== "test",
+  enabled: Boolean(process.env.SENTRY_DSN) && process.env.NODE_ENV !== "test",
   sendDefaultPii: false,
   beforeSend: scrubRequest,
   beforeSendTransaction: scrubRequest,

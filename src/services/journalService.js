@@ -296,8 +296,6 @@ function createJournalService({ logger, now, claude, emotion, random = Math.rand
 
       if (input.content !== undefined) {
         patch.content = readText(input.content, 'content', CONTENT_MAX, 'INVALID_CONTENT');
-        // New text, new label: the old one no longer describes it.
-        Object.assign(patch, emotionColumns(await emotion.classify(patch.content), now()));
       }
       if (input.followUpAnswer !== undefined) {
         if (input.followUpAnswer === null) {
@@ -316,6 +314,9 @@ function createJournalService({ logger, now, claude, emotion, random = Math.rand
         patch.ai_follow_up_consent = input.aiFollowUpConsent;
       }
 
+      if (patch.content !== undefined) {
+        Object.assign(patch, emotionColumns(await emotion.classify(patch.content), now()));
+      }
       const { data, error } = await req.db
         .from('journal_entries')
         .update(patch)
@@ -329,6 +330,7 @@ function createJournalService({ logger, now, claude, emotion, random = Math.rand
 
     // Hard delete. Its emotion label and follow-up go with it.
     async remove(req) {
+      requireObjectBody(req.body, [], { optional: true });
       const id = req.params.id;
       if (!UUID.test(id)) throw notFound('ENTRY_NOT_FOUND', 'No journal entry with that id.');
       const { data, error } = await req.db
@@ -341,6 +343,7 @@ function createJournalService({ logger, now, claude, emotion, random = Math.rand
     // claim (database) → use one of today's 20 → Claude → complete.
     // Anything failing after the claim releases it.
     async followUp(req) {
+      requireObjectBody(req.body, [], { optional: true });
       const id = req.params.id;
       if (!UUID.test(id)) throw notFound('ENTRY_NOT_FOUND', 'No journal entry with that id.');
 
@@ -366,6 +369,9 @@ function createJournalService({ logger, now, claude, emotion, random = Math.rand
         }
 
         const entry = await getOwn(req.db, req.auth.userId, id);
+        if (entry.ai_follow_up_consent !== true) {
+          throw forbidden('CONSENT_REQUIRED', 'Turn on AI follow-up for this entry first.');
+        }
         const user = `${entry.prompt ? `Prompt: ${entry.prompt}\n` : ''}<entry>${entry.content}</entry>`;
         let question;
         try {

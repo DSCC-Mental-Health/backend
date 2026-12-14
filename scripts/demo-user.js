@@ -55,7 +55,7 @@ async function main() {
       skipPasswordChecks: true,
       signOutOfOtherSessions: false,
     });
-    console.log(`Reset the demo account (${user.id}).`);
+    console.log(`Reset the demo account.`);
   } else {
     user = await clerk.users.createUser({
       emailAddress: [DEMO.email],
@@ -64,7 +64,7 @@ async function main() {
       lastName: DEMO.lastName,
       skipPasswordChecks: true,
     });
-    console.log(`Created the demo account (${user.id}).`);
+    console.log(`Created the demo account.`);
   }
 
   // publicMetadata is replaced, not merged, by updateUser, so use the
@@ -74,13 +74,10 @@ async function main() {
     unsafeMetadata: ONBOARDING,
   });
 
-  console.log(`  email     ${DEMO.email}`);
-  console.log(`  password  ${DEMO.password}`);
   console.log('  flags     publicMetadata.demo = true, onboarding complete');
 }
 
-main().catch((err) => {
-  const detail = err && err.errors && err.errors[0] ? `${err.errors[0].code}: ${err.errors[0].message}` : err.message;
-  console.error(`Demo account not set up: ${detail}`);
+main().catch(() => {
+  console.error('Demo setup failed. Check development instance access and account settings.');
   process.exitCode = 1;
 });

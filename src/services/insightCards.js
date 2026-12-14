@@ -2,14 +2,14 @@
 
 // Two jobs, both deliberately strict:
 //
-//  buildClaudePayload(stats) — turns the output of insight_stats() into the
-//    ONLY data Claude ever sees. It is a whitelist: known aggregate fields
+//  buildClaudePayload(stats, eventIds) — turns insight_stats() into the
+//    only data Claude sees on this route. Known aggregate fields
 //    are copied, everything else (including any field added to the SQL later)
 //    is dropped. Groups with fewer than MIN_GROUP_SIZE observations have their
 //    average removed, so a single check-in's mood can't be read back.
-//    No journal text, check-in notes, timestamps, record ids or user ids.
+//    No journal text, check-in notes, absolute dates, timestamps or database ids.
 //
-//  validateCards(raw, allowedHighkeyIds) — checks Claude's output before it
+//  validateCards(raw, eventIds) — checks Claude's output before it
 //    is stored or returned. Invalid cards are dropped, not repaired.
 
 const MIN_GROUP_SIZE = 2;
@@ -20,7 +20,6 @@ const MAX_BODY = 280;
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const TIMES_OF_DAY = ['morning', 'afternoon', 'evening', 'night'];
 const HIGHKEY_STATUS = ['past', 'today', 'upcoming', 'unscheduled'];
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -42,7 +41,6 @@ function cleanName(v, max = 80) {
   const s = v.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
   return s || null;
 }
-const dateOrNull = (v) => (typeof v === 'string' && ISO_DATE.test(v) ? v : null);
 
 function group(g) {
   const n = count(isObj(g) ? g.n : 0);
@@ -59,7 +57,7 @@ function bucketList(list, key, allowed) {
     .map((b) => ({ [key]: b[key], avg: num(b.avg), n: count(b.n) }));
 }
 
-function buildClaudePayload(stats) {
+function buildClaudePayload(stats, eventIds = new Map()) {
   const s = isObj(stats) ? stats : {};
   const checkins = count(s.checkins);
 
@@ -73,7 +71,6 @@ function buildClaudePayload(stats) {
 
   return {
     scale: { min: 1, max: 4, labels },
-    today: dateOrNull(s.today),
     checkins,
     daysLogged: count(s.days_logged),
     overallAvg: avgIfEnough(s.overall_avg, checkins),
@@ -83,17 +80,22 @@ function buildClaudePayload(stats) {
     thisWeek: week(s.this_week),
     lastWeek: week(s.last_week),
     highkeys: arr(s.highkeys).slice(0, 30)
-      .filter((h) => isObj(h) && Number.isInteger(Number(h.highkey_id)) && cleanName(h.name))
-      .map((h) => ({
-        highkeyId: Number(h.highkey_id),
-        name: cleanName(h.name),
-        week: Number.isInteger(h.week) ? h.week : null,
-        date: dateOrNull(h.date),
-        status: HIGHKEY_STATUS.includes(h.status) ? h.status : 'unscheduled',
-        before: group(h.before),
-        during: group(h.during),
-        after: group(h.after),
-      })),
+      .filter((h) => isObj(h) && Number.isSafeInteger(Number(h.highkey_id)) && Number(h.highkey_id) > 0 && cleanName(h.name))
+      .map((h, index) => {
+        // The model tool expects an integer. Negative positions are local to
+        // this request and never overlap the positive database identifiers.
+        const ref = -(index + 1);
+        eventIds.set(ref, Number(h.highkey_id));
+        return {
+          highkeyId: ref,
+          name: cleanName(h.name),
+          week: Number.isInteger(h.week) ? h.week : null,
+          status: HIGHKEY_STATUS.includes(h.status) ? h.status : 'unscheduled',
+          before: group(h.before),
+          during: group(h.during),
+          after: group(h.after),
+        };
+      }),
     tools: arr(s.tools).slice(0, 10)
       .filter((t) => isObj(t) && cleanName(t.name))
       .map((t) => ({
@@ -122,8 +124,7 @@ function cleanText(v, max) {
   return s && s.length <= max ? s : null;
 }
 
-function validateCards(raw, allowedHighkeyIds) {
-  const allowed = new Set(allowedHighkeyIds);
+function validateCards(raw, eventIds) {
   const cards = [];
   for (const item of arr(raw).slice(0, 10)) {
     if (!isObj(item)) continue;
@@ -136,8 +137,8 @@ function validateCards(raw, allowedHighkeyIds) {
 
     let highkeyId = null;
     if (item.kind === 'event') {
-      if (!Number.isInteger(item.highkeyId) || !allowed.has(item.highkeyId)) continue;
-      highkeyId = item.highkeyId;
+      if (!eventIds.has(item.highkeyId)) continue;
+      highkeyId = eventIds.get(item.highkeyId);
     }
     cards.push({ id: `c${cards.length + 1}`, kind: item.kind, title, body, highkeyId });
     if (cards.length === MAX_CARDS) break;

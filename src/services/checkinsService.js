@@ -28,6 +28,7 @@ const checkinOut = (r) => ({
 function readDay(value, name) {
   if (value === undefined) return null;
   if (typeof value !== 'string' || !DAY.test(value)
+      || value.startsWith('0000-') || !Number.isFinite(Date.parse(`${value}T00:00:00Z`))
       || new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value) {
     throw badRequest('INVALID_DATE', `${name} must be a date like 2026-12-07.`);
   }

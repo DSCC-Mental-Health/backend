@@ -15,6 +15,9 @@ const { createToolsService } = require('../services/toolsService');
 const { createSupportService } = require('../services/supportService');
 const { createEventsService } = require('../services/eventsService');
 const { createJoinService } = require('../services/joinService');
+const { commanderRoutes } = require('./commander');
+const { createCommanderService } = require('../services/commanderService');
+const { createProfileService } = require('../services/profileService');
 const { createAccountService } = require('../services/accountService');
 const { createEmotionClient } = require('../services/emotionClient');
 const { createCheckinsService } = require('../services/checkinsService');
@@ -35,6 +38,7 @@ function buildDeps(overrides = {}) {
   return {
     config,
     logger,
+    limitNow: overrides.limitNow || Date.now,
     now: overrides.now || (() => new Date()),
     reportError: overrides.reportError || null,
     clerk: overrides.clerk || createClerkVerifier(config),
@@ -47,6 +51,7 @@ function buildDeps(overrides = {}) {
       timeoutMs: config.claudeTimeoutMs,
     }),
     emotion: overrides.emotion || createEmotionClient({
+      approvedUrl: config.approvedEmotionUrl,
       token: config.emotionApiToken,
       url: config.emotionApiUrl,
       timeoutMs: config.emotionTimeoutMs,
@@ -66,6 +71,8 @@ function createApiRouter(overrides = {}) {
     support: createSupportService(deps),
     events: createEventsService(deps),
     join: createJoinService(deps),
+    commander: createCommanderService(deps),
+    profile: createProfileService(deps),
     account: createAccountService(deps),
     checkins: createCheckinsService(deps),
     journal: createJournalService(deps),
@@ -78,6 +85,7 @@ function createApiRouter(overrides = {}) {
   router.use(eventsRoutes(ctx));
   router.use(joinRoutes(ctx));
   router.use(meRoutes(ctx));
+  router.use(commanderRoutes(ctx));
   router.use(checkinsJournalRoutes(ctx));
 
   // Unknown /api/* path.

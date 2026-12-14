@@ -76,6 +76,7 @@ function createJoinService({ logger }) {
 
     // Removes the caller's own enrolment. Their own data is untouched.
     async leave(req) {
+      requireObjectBody(req.body, [], { optional: true });
       const { data, error } = await req.db.rpc('leave_company');
       if (error) throw databaseError('leave your platoon', error, logger);
       return { left: data === true };
