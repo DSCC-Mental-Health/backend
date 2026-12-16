@@ -31,14 +31,9 @@ app.get('/', (req, res) => {
 // POST /api/tools/:slug/sessions
 // GET  /api/join               POST /api/join/preview
 // POST /api/join               DELETE /api/join
-// GET /api/commander/scope, /overview, /patterns, /insights (reports disabled)
-// POST /api/commander/companies/:id/highkeys
-// PATCH, DELETE /api/commander/companies/:id/highkeys/:highkeyId
-// GET, POST /api/commander/companies/:id/codes
-// PATCH /api/commander/companies/:id/codes/:codeId
 // GET /api/health              GET /api/me
 // GET /api/me/onboarding       PUT /api/me/onboarding
-// PATCH /api/me/settings       GET /api/me/export
+// PATCH /api/me/settings
 // DELETE /api/me               (deletes the account: data, then Clerk user)
 // GET  /api/moods
 // POST /api/checkins            GET  /api/checkins/today   GET /api/checkins

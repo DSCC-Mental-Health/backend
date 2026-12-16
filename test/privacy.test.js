@@ -8,7 +8,8 @@ const { createInsightsService } = require('../src/services/insightsService');
 const { createJournalService } = require('../src/services/journalService');
 const { createJoinService } = require('../src/services/joinService');
 const { readRange } = require('../src/services/checkinsService');
-const { buildDeps } = require('../src/routes');
+const { buildDeps, createApiRouter } = require('../src/routes');
+const { meetsReportingMinimum } = require('../src/lib/reportingPrivacy');
 const { loadConfig } = require('../src/config');
 
 test('CORS allows only our web origins, explicit extra origins, and native requests', () => {
@@ -82,4 +83,50 @@ test('withdrawal after follow-up claim stops transmission and releases claim', a
     { status: 403, code: 'CONSENT_REQUIRED' });
   assert.equal(sent, false);
   assert.equal(calls.at(-1), 'release_journal_follow_up');
+});
+
+test('the API exposes only the 30 documented operations', () => {
+  // Compare method and path pairs so adding an unreviewed operation fails
+  // even when it reuses an existing path or replaces another operation.
+  const allowed = {
+    get: [
+      '/checkins', '/checkins/today', '/events', '/events/upcoming', '/health', '/insights', '/insights/patterns',
+      '/join', '/journal', '/journal/:id', '/journal/prompt', '/me', '/me/onboarding', '/moods',
+      '/support/resources', '/tools', '/tools/:slug',
+    ],
+    post: [
+      '/checkins', '/join', '/join/preview', '/journal', '/journal/:id/follow-up',
+      '/support/handoff', '/tools/:slug/sessions',
+    ],
+    put: ['/me/onboarding'],
+    patch: ['/journal/:id', '/me/settings'],
+    delete: ['/join', '/journal/:id', '/me'],
+  };
+  function operations(router) {
+    return router.stack.flatMap(({ route, handle }) => {
+      if (route) return Object.keys(route.methods).map((method) => method + ' ' + route.path);
+      return handle.stack ? operations(handle) : [];
+    });
+  }
+  const expected = Object.entries(allowed).flatMap(([method, paths]) => paths.map((path) => method + ' ' + path));
+  const actual = operations(createApiRouter({ config: loadConfig({}) }));
+  assert.deepEqual(actual.sort(), expected.sort());
+});
+
+test('the minimum is ten distinct participants and malformed counts fail closed', () => {
+  for (const count of [0, 1, 5, 9, 9.5, 10.5, '10', null, undefined, NaN, Infinity]) {
+    assert.equal(meetsReportingMinimum(count), false);
+  }
+  assert.equal(meetsReportingMinimum(10), true);
+  assert.equal(meetsReportingMinimum(11), true);
+});
+
+test('a hidden or missing subgroup also suppresses the parent and siblings', () => {
+  assert.equal(meetsReportingMinimum(30, []), false);
+  assert.equal(meetsReportingMinimum(30, null), false);
+  assert.equal(meetsReportingMinimum(29, [10, 10, 9]), false);
+  assert.equal(meetsReportingMinimum(29, [10, 10]), false);
+  assert.equal(meetsReportingMinimum(30, [10, null, 20]), false);
+  assert.equal(meetsReportingMinimum(30, [20, 20]), false);
+  assert.equal(meetsReportingMinimum(30, [10, 10, 10]), true);
 });

@@ -15,8 +15,6 @@ const { createToolsService } = require('../services/toolsService');
 const { createSupportService } = require('../services/supportService');
 const { createEventsService } = require('../services/eventsService');
 const { createJoinService } = require('../services/joinService');
-const { commanderRoutes } = require('./commander');
-const { createCommanderService } = require('../services/commanderService');
 const { createProfileService } = require('../services/profileService');
 const { createAccountService } = require('../services/accountService');
 const { createEmotionClient } = require('../services/emotionClient');
@@ -71,7 +69,6 @@ function createApiRouter(overrides = {}) {
     support: createSupportService(deps),
     events: createEventsService(deps),
     join: createJoinService(deps),
-    commander: createCommanderService(deps),
     profile: createProfileService(deps),
     account: createAccountService(deps),
     checkins: createCheckinsService(deps),
@@ -85,7 +82,6 @@ function createApiRouter(overrides = {}) {
   router.use(eventsRoutes(ctx));
   router.use(joinRoutes(ctx));
   router.use(meRoutes(ctx));
-  router.use(commanderRoutes(ctx));
   router.use(checkinsJournalRoutes(ctx));
 
   // Unknown /api/* path.

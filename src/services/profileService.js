@@ -1,9 +1,8 @@
 'use strict';
 
-const { ApiError, badRequest, databaseError } = require('../lib/errors');
+const { badRequest, databaseError } = require('../lib/errors');
 const { requireObjectBody } = require('../lib/validate');
 const { sgDateString, daysBetween } = require('../lib/sgDate');
-const { createCommanderService } = require('./commanderService');
 
 const ONBOARDING = ['copingPreferences', 'supportPreference', 'checkinTime', 'onboardingCompleted'];
 const SETTINGS = [...ONBOARDING, 'displayName', 'aiSummaries', 'disclosurePreference'];
@@ -71,8 +70,6 @@ function settings(data) {
 }
 
 function createProfileService({ logger, now }) {
-  const commander = createCommanderService({ logger });
-
   // Each RPC acts only on requesting_user_id(). No user id is accepted as
   // an input. Saving one patch across both tables takes one transaction.
   async function call(db, name, what, args) {
@@ -85,16 +82,11 @@ function createProfileService({ logger, now }) {
     const { db, auth } = req;
     const empty = { role: auth.role, company: null, platoon: null, section: null, bmtWeek: null };
     if (auth.role === 'commander') {
-      // Only the audited scope check verifies the active staff organisation,
-      // assignment and role together. Keep the unit tree out of the profile.
-      try {
-        const { units } = await commander.scope(req);
-        const role = units[0]?.role;
-        return ['CO', 'OC', 'PC', 'PS', 'SC'].includes(role) ? { ...empty, role } : empty;
-      } catch (error) {
-        if (error instanceof ApiError && error.code === 'OUT_OF_SCOPE') return empty;
-        throw error;
-      }
+      // The audited lookup verifies the caller's active organisation and
+      // assignment. An unverified staff member keeps the restricted role.
+      const { status, role } = await call(db, 'my_staff_role', 'verify your staff assignment');
+      if (status === 'ok' && ['CO', 'OC', 'PC', 'PS', 'SC'].includes(role)) return { ...empty, role };
+      return empty;
     }
     if (auth.role !== 'recruit') return empty;
 
@@ -144,11 +136,6 @@ function createProfileService({ logger, now }) {
     async updateSettings(req) {
       const patch = validateSettings(req.body);
       return settings(await call(req.db, 'save_my_settings', 'save your settings', { p_settings: patch }));
-    },
-
-    async exportData(req) {
-      const data = await call(req.db, 'export_my_data', 'export your data');
-      return { id: req.auth.userId, exportedAt: now().toISOString(), data };
     },
   };
 }

@@ -24,7 +24,7 @@ let server;
 let base;
 
 beforeEach(() => {
-  state = { membership: RECRUIT, settings: {}, when: NOW, calls: [], filters: [], errors: [] };
+  state = { membership: RECRUIT, staffRole: { status: 'forbidden' }, settings: {}, when: NOW, calls: [], filters: [], errors: [] };
 });
 
 before(async () => {
@@ -33,13 +33,21 @@ before(async () => {
       state.calls.push({ name, args });
       if (state.failure === name) return { error: { code: 'XX000', message: 'private details' } };
       if (name === 'my_membership') return { data: state.membership };
-      if (name === 'commander_request') return { data: state.scope ?? { status: 'forbidden' } };
+      if (name === 'is_company_commander') return { data: args.p_company_id === COMPANY.id };
+      if (name === 'my_staff_role') return { data: state.staffRole };
       if (name === 'my_settings') return { data: state.settings };
       if (name === 'save_my_settings') return { data: { ...state.settings, ...args.p_settings } };
-      if (name === 'export_my_data') return { data: { profiles: [state.settings], journalEntries: [] } };
       throw new Error('Unexpected database request');
     },
     from(table) {
+      if (table === 'company_highkeys') {
+        return {
+          select() { return this; },
+          eq(field, value) { state.filters.push([field, value]); return this; },
+          order() { return this; },
+          data: [],
+        };
+      }
       assert.equal(table, 'company_recruits');
       return {
         select() { return this; },
@@ -86,7 +94,7 @@ test('health is public and never depends on the database', async () => {
 test('every personal route requires authentication', async () => {
   for (const [method, path] of [
     ['GET', '/me'], ['GET', '/me/onboarding'], ['PUT', '/me/onboarding'],
-    ['PATCH', '/me/settings'], ['GET', '/me/export'],
+    ['PATCH', '/me/settings'], ['DELETE', '/me'],
   ]) {
     const res = await call(method, path, undefined, false);
     assert.equal(res.status, 401);
@@ -108,8 +116,8 @@ test('GET me supplies safe defaults for a new user and no recruit scope for staf
     });
   }
   assert.deepEqual(state.filters, []);
-  assert.deepEqual(state.calls.filter((call) => call.name === 'commander_request'), [
-    { name: 'commander_request', args: { p_action: 'scope' } },
+  assert.deepEqual(state.calls.filter((call) => call.name === 'my_staff_role'), [
+    { name: 'my_staff_role', args: undefined },
   ]);
 });
 
@@ -117,28 +125,39 @@ test('GET me returns each verified staff role without exposing assignment data o
   state.membership = COMMANDER;
   state.settings = { role: 'CO' };
   for (const role of ['CO', 'OC', 'PC', 'PS', 'SC']) {
-    state.scope = { status: 'ok', role, companyId: 8, name: 'Example', platoon: 2, section: 1, children: [], highkeys: [] };
+    state.staffRole = { status: 'ok', role };
     const res = await call('GET', '/me?role=CO&companyId=99');
     assert.equal(res.status, 200);
     assert.equal(res.body.role, role);
     for (const field of ['company', 'bmtWeek', 'platoon', 'section']) assert.equal(res.body[field], null);
     for (const field of ['companyId', 'units', 'children', 'highkeys']) assert.equal(Object.hasOwn(res.body, field), false);
   }
-  const lookups = state.calls.filter((call) => call.name === 'commander_request');
+  const lookups = state.calls.filter((call) => call.name === 'my_staff_role');
   assert.equal(lookups.length, 5);
-  for (const lookup of lookups) assert.deepEqual(lookup.args, { p_action: 'scope' });
+  for (const lookup of lookups) assert.equal(lookup.args, undefined);
 });
 
-test('GET me keeps unverified staff restricted and reports a failed scope lookup', async () => {
+test('GET me keeps unverified staff restricted even if settings or query parameters claim a staff role', async () => {
   state.membership = COMMANDER;
   state.settings = { role: 'OC' };
-  assert.equal((await call('GET', '/me?role=CO')).body.role, 'commander');
-  state.scope = { status: 'ok', role: 'admin', children: [], highkeys: [] };
-  assert.equal((await call('GET', '/me')).body.role, 'commander');
-  state.failure = 'commander_request';
-  const res = await call('GET', '/me');
-  assert.equal(res.status, 500);
-  assert.equal(res.body.error.code, 'DATABASE_ERROR');
+  for (const result of [{ status: 'forbidden', role: 'CO' }, { role: 'CO' }, { status: 'ok', role: 'admin' }]) {
+    state.staffRole = result;
+    const res = await call('GET', '/me?role=CO');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.role, 'commander');
+  }
+});
+
+test('GET me handles missing staff verification results and database failures safely', async () => {
+  state.membership = COMMANDER;
+  state.staffRole = null;
+  for (const failure of [undefined, 'my_staff_role']) {
+    state.failure = failure;
+    const res = await call('GET', '/me');
+    assert.equal(res.status, 500);
+    assert.equal(res.body.error.code, 'DATABASE_ERROR');
+    assert.doesNotMatch(JSON.stringify([state.errors, res.body]), /private details/);
+  }
 });
 
 test('GET me selects only the caller and computes the BMT week in Singapore', async () => {
@@ -153,7 +172,7 @@ test('GET me selects only the caller and computes the BMT week in Singapore', as
   assert.equal((await call('GET', '/me')).body.bmtWeek, 1);
   state.when = new Date('2027-01-22T16:00:00Z');
   assert.equal((await call('GET', '/me')).body.bmtWeek, null);
-  assert.equal(state.calls.some((call) => call.name === 'commander_request'), false);
+  assert.equal(state.calls.some((call) => call.name === 'my_staff_role'), false);
 });
 
 test('onboarding reads and writes require enrolment as a recruit', async () => {
@@ -220,30 +239,30 @@ test('PATCH settings rejects unknown fields, empty changes, invalid consent, nam
   assert.ok(state.calls.every((c) => c.name === 'my_membership'));
 });
 
-test('GET export is a private download and never forwards a caller-supplied identity', async () => {
+test('staff schedule reads require an assigned company and exclude recruit-only events', async () => {
   state.membership = COMMANDER;
-  state.settings = { displayName: 'Jun' };
-  const res = await call('GET', '/me/export?userId=someone_else');
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get('content-disposition'), /attachment; filename="steady-data.json"/);
-  assert.match(res.headers.get('cache-control'), /no-store/);
-  assert.deepEqual(res.body, {
-    id: ID, exportedAt: NOW.toISOString(), data: { profiles: [state.settings], journalEntries: [] },
-  });
-  assert.deepEqual(state.calls.at(-1), { name: 'export_my_data', args: undefined });
+  const allowed = await call('GET', '/events?companyId=8');
+  assert.equal(allowed.status, 200);
+  assert.deepEqual(allowed.body, { companyId: 8, events: [] });
+
+  const other = await call('GET', '/events?companyId=9');
+  assert.equal(other.status, 403);
+  assert.equal(other.body.error.code, 'NOT_YOUR_COMPANY');
+  const upcoming = await call('GET', '/events/upcoming');
+  assert.equal(upcoming.status, 403);
+  assert.equal(upcoming.body.error.code, 'RECRUITS_ONLY');
+  assert.deepEqual(state.filters, [['company_id', 8]]);
 });
 
-test('database errors never echo the underlying message or partially return an export', async () => {
+test('database errors never echo the underlying message', async () => {
   for (const [method, path, failure, body] of [
     ['GET', '/me', 'company_recruits'], ['GET', '/me/onboarding', 'my_settings'],
     ['PUT', '/me/onboarding', 'save_my_settings', ANSWERS], ['PATCH', '/me/settings', 'save_my_settings', { aiSummaries: true }],
-    ['GET', '/me/export', 'export_my_data'],
   ]) {
     state.failure = failure;
     const res = await call(method, path, body);
     assert.equal(res.status, 500);
     assert.equal(res.body.error.code, 'DATABASE_ERROR');
-    assert.equal(res.headers.has('content-disposition'), false);
     assert.doesNotMatch(JSON.stringify([state.errors, res.body]), /private details/);
   }
 });

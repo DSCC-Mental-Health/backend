@@ -29,11 +29,6 @@ function meRoutes({ authenticate, requireRecruit, profile, account }) {
     res.json(await profile.updateSettings(req));
   });
 
-  router.get('/me/export', authenticate, async (req, res) => {
-    const data = await profile.exportData(req);
-    res.attachment('steady-data.json').json(data);
-  });
-
   router.delete('/me', authenticate, async (req, res) => {
     res.json(await account.deleteMe(req));
   });
