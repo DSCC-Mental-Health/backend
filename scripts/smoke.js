@@ -17,7 +17,7 @@ const { createClerkClient } = require('@clerk/backend');
 const { loadConfig } = require('../src/config');
 const { createSupabaseFactory } = require('../src/lib/supabase');
 
-const line = (ok, label, detail) => console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? `  (${detail})` : ''}`);
+const line = (ok, label) => console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`);
 
 async function main() {
   const who = process.argv[2];
@@ -39,19 +39,18 @@ async function main() {
 
   const session = await clerk.sessions.createSession({ userId });
   let failed = 0;
-  const check = (ok, label, detail) => { if (!ok) failed += 1; line(ok, label, detail); };
+  const check = (ok, label) => { if (!ok) failed += 1; line(ok, label); };
 
   try {
     const { jwt } = await clerk.sessions.getToken(session.id);
     const claims = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString());
-    check(claims.sub === userId, 'Clerk issued a session token for the user', `sub ${claims.sub.slice(0, 9)}…`);
-    check(claims.role === 'authenticated', 'Token carries role "authenticated"', `role ${JSON.stringify(claims.role)}`);
+    check(claims.sub === userId, 'Clerk issued a session token for the user');
+    check(claims.role === 'authenticated', 'Token carries role "authenticated"');
 
     // 1. Supabase on its own: does it accept a Clerk token?
     const db = createSupabaseFactory(config).createUserClient(jwt);
     const { data: membership, error } = await db.rpc('my_membership');
-    check(!error && Boolean(membership), 'Supabase accepts the Clerk token',
-      error ? `${error.code || ''} ${error.message || ''}`.trim() : `commander ${membership.is_commander}, company ${membership.company_id}`);
+    check(!error && Boolean(membership), 'Supabase accepts the Clerk token');
 
     // 2. This API, started in-process on a spare port.
     const app = require('../src/app');
@@ -60,20 +59,18 @@ async function main() {
       const base = `http://127.0.0.1:${server.address().port}`;
 
       const res = await fetch(`${base}/api/support/resources`, { headers: { authorization: `Bearer ${jwt}` } });
-      const body = await res.json().catch(() => ({}));
-      const count = Array.isArray(body.resources) ? body.resources.length : (Array.isArray(body) ? body.length : null);
-      check(res.status === 200, 'GET /api/support/resources with the token',
-        res.status === 200 ? `200${count === null ? '' : `, ${count} resources`}` : `${res.status} ${body.error && body.error.code}`);
+
+
+      check(res.status === 200, 'GET /api/support/resources with the token');
 
       const none = await fetch(`${base}/api/support/resources`);
-      check(none.status === 401, 'The same route without a token is refused', String(none.status));
+      check(none.status === 401, 'The same route without a token is refused');
 
       // 3. Joining (migration 007). Read-only: it looks, it doesn't join.
-      const where = (l) => [l.company, l.platoon && `Platoon ${l.platoon}`, l.section && `Section ${l.section}`].filter(Boolean).join(', ');
+
       const mine = await fetch(`${base}/api/join`, { headers: { authorization: `Bearer ${jwt}` } });
-      const mineBody = await mine.json().catch(() => ({}));
-      check(mine.status === 200, 'GET /api/join with the token',
-        mine.status === 200 ? (mineBody.link ? `in ${where(mineBody.link)}` : 'not joined') : `${mine.status} ${mineBody.error && mineBody.error.code}`);
+
+      check(mine.status === 200, 'GET /api/join with the token');
 
       const code = process.argv[3];
       if (code) {
@@ -82,15 +79,14 @@ async function main() {
           headers: { authorization: `Bearer ${jwt}`, 'content-type': 'application/json' },
           body: JSON.stringify({ code }),
         });
-        const previewBody = await preview.json().catch(() => ({}));
-        check(preview.status === 200, 'POST /api/join/preview with the code given',
-          preview.status === 200 ? `leads to ${where(previewBody.link)}` : `${preview.status} ${previewBody.error && previewBody.error.code}`);
+
+        check(preview.status === 200, 'POST /api/join/preview with the code given');
       }
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
   } finally {
-    await clerk.sessions.revokeSession(session.id).catch(() => {});
+    await clerk.sessions.revokeSession(session.id);
     console.log('      (test session revoked)');
   }
 
@@ -98,9 +94,7 @@ async function main() {
   process.exitCode = failed ? 1 : 0;
 }
 
-main().catch((err) => {
-  // Clerk API errors carry a list; show the first message only.
-  const detail = err && err.errors && err.errors[0] ? `${err.errors[0].code}: ${err.errors[0].message}` : err.message;
-  console.error(`Smoke test could not run: ${detail}`);
+main().catch(() => {
+  console.error('Smoke test could not finish. Check the development settings and account, including session revocation.');
   process.exitCode = 1;
 });

@@ -1,20 +1,21 @@
 'use strict';
 
-// Emotion label for a journal entry, from a Hugging Face inference endpoint
-// running j-hartmann/emotion-english-distilroberta-base (or a compatible one).
-//
-// classify(text) never throws. It returns what to store on the entry:
-//   { status: 'classified', label, scores, model }
-//   { status: 'failed' }    the endpoint errored or answered something unusable
-//   { status: 'skipped' }   EMOTION_API_TOKEN isn't set
-// Saving an entry never waits on, or fails because of, the classifier.
-//
-// The label is for the recruit's own view only. Nothing reacts to it: no
-// alerts, no escalation (migration 008).
-//
-// PRIVACY: when configured, the entry text is sent to this endpoint. With
-// Hugging Face's hosted API that is a third party; self-host the model if
-// that isn't acceptable. The text is never logged here.
+// Classification is off unless a trusted operator has approved this exact
+// self-hosted endpoint. Never default to hosted inference or follow redirects.
+// The API waits up to the configured timeout. A failure still allows saving.
+// No entry text or scores are logged. Labels never trigger alerts or escalation.
+function approvedEndpoint(url, approvedUrl) {
+  if (!url || url !== approvedUrl || typeof url !== 'string') return false;
+  try {
+    const target = new URL(url);
+    const host = target.hostname.toLowerCase().replace(/\.$/, '');
+    return target.protocol === 'https:' && !target.username && !target.password
+      && !url.includes('?') && !url.includes('#') && url.trim() === url
+      && !/(^|\.)(huggingface\.co|hf\.co|hf\.space|huggingface\.cloud)$/.test(host);
+  } catch {
+    return false;
+  }
+}
 
 // The seven labels the model has, and the only ones the database accepts.
 const LABELS = ['anger', 'disgust', 'fear', 'joy', 'neutral', 'sadness', 'surprise'];
@@ -32,7 +33,8 @@ function parseScores(body) {
   const scores = {};
   for (const item of list) {
     const label = item && typeof item.label === 'string' ? item.label.toLowerCase() : null;
-    if (LABELS.includes(label) && typeof item.score === 'number' && Number.isFinite(item.score)) {
+    if (LABELS.includes(label) && typeof item.score === 'number' && Number.isFinite(item.score)
+        && item.score >= 0 && item.score <= 1) {
       scores[label] = Number(item.score.toFixed(4));
     }
   }
@@ -50,18 +52,20 @@ function topLabel(scores) {
   return labels.reduce((a, b) => (scores[b] > scores[a] ? b : a));
 }
 
-function createEmotionClient({ token, url, timeoutMs = 8000, logger, fetchImpl = globalThis.fetch }) {
-  const model = modelNameFromUrl(url);
+function createEmotionClient({ token, url, approvedUrl, timeoutMs = 8000, logger, fetchImpl = globalThis.fetch }) {
+  const enabled = Boolean(token && approvedEndpoint(url, approvedUrl));
+  const model = modelNameFromUrl(enabled ? url : null);
 
   return {
-    enabled: Boolean(token && url),
+    enabled,
     model,
 
     async classify(text) {
-      if (!token || !url) return { status: 'skipped' };
+      if (!enabled) return { status: 'skipped' };
       try {
         const res = await fetchImpl(url, {
           method: 'POST',
+          redirect: 'error',
           headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
           body: JSON.stringify({ inputs: String(text).slice(0, MAX_INPUT_CHARS) }),
           signal: AbortSignal.timeout(timeoutMs),

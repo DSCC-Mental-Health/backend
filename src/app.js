@@ -8,15 +8,17 @@ const { mountApi } = require('./routes')
 const app = express()
 const port = process.env.PORT || 3000
 
-app.use(cors())
+const { allowedOrigin } = require('./lib/origins');
+const extraOrigins = (process.env.CLERK_AUTHORIZED_PARTIES || '').split(',').map(s => s.trim()).filter(Boolean);
+app.use(cors({ origin: (origin, done) => done(null, allowedOrigin(origin, extraOrigins)) }))
+app.use('/api', (_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+})
 app.use(express.json())
 
 app.get('/', (req, res) => {
   res.send('Hello')
-});
-
-app.get("/debug-sentry", function mainHandler(req, res) {
-  throw new Error("My first Sentry error!");
 });
 
 // -----------------------------------------------------
@@ -29,6 +31,9 @@ app.get("/debug-sentry", function mainHandler(req, res) {
 // POST /api/tools/:slug/sessions
 // GET  /api/join               POST /api/join/preview
 // POST /api/join               DELETE /api/join
+// GET /api/health              GET /api/me
+// GET /api/me/onboarding       PUT /api/me/onboarding
+// PATCH /api/me/settings
 // DELETE /api/me               (deletes the account: data, then Clerk user)
 // GET  /api/moods
 // POST /api/checkins            GET  /api/checkins/today   GET /api/checkins

@@ -21,6 +21,7 @@ const { ApiError, databaseError } = require('../lib/errors');
 // as requesting_user_id(). The token itself is not stored on req and is
 // never logged.
 
+const { createRequestLimit } = require('./requestLimit');
 const BEARER = /^Bearer ([A-Za-z0-9\-_.~+/]+=*)$/;
 
 function roleFrom(membership) {
@@ -29,7 +30,8 @@ function roleFrom(membership) {
   return 'unassigned';
 }
 
-function createAuthenticate({ supabase, clerk, logger }) {
+function createAuthenticate({ supabase, clerk, logger, limitNow }) {
+  const checkLimit = createRequestLimit({ now: limitNow });
   return async function authenticate(req, res, next) {
     const match = BEARER.exec(req.get('authorization') || '');
     if (!match) {
@@ -46,6 +48,7 @@ function createAuthenticate({ supabase, clerk, logger }) {
       throw new ApiError(401, 'INVALID_TOKEN', 'Invalid or expired token.');
     }
 
+    checkLimit(verified.userId, res);
     const db = supabase.createUserClient(sessionToken);
     const { data: membership, error: membershipError } = await db.rpc('my_membership');
     if (membershipError || !membership) throw databaseError('load your account', membershipError, logger);

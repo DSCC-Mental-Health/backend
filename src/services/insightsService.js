@@ -55,6 +55,11 @@ function createInsightsService({ supabase, claude, config, logger, reportError }
   }
 
   async function getInsights(db, userId) {
+    // Check before reading cached cards or sending any aggregates to Claude.
+    const { data: profile, error } = await db.from('profiles')
+      .select('ai_summaries').eq('user_id', userId).maybeSingle();
+    if (error) throw databaseError('check your summary preference', error, logger);
+    if (profile?.ai_summaries !== true) return EMPTY;
     if ((await countCheckins(db, userId)) < MIN_CHECKINS) return EMPTY;
 
     const cached = await readCache(db, userId);
@@ -82,9 +87,11 @@ function createInsightsService({ supabase, claude, config, logger, reportError }
       const { data: stats, error: statsError } = await db.rpc('insight_stats');
       if (statsError) throw new InsightGenerationError('STATS_FAILED');
 
-      const payload = buildClaudePayload(stats);
+      // The reference lookup belongs to this generation only. Never serialize it.
+      const eventIds = new Map();
+      const payload = buildClaudePayload(stats, eventIds);
       const raw = await claude.generateCards(payload);
-      const cards = validateCards(raw, payload.highkeys.map((h) => h.highkeyId));
+      const cards = validateCards(raw, eventIds);
       if (cards.length === 0) throw new InsightGenerationError('INVALID_OUTPUT');
 
       const { data: done, error: storeError } = await service.rpc('complete_insight_generation', {

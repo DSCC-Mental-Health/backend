@@ -69,6 +69,8 @@ const emotion = {
   async classify(text) { state.classified.push(text); return state.emotionResult; },
 };
 
+// The HTTP server is shared. Give each scenario its own rate-limit window.
+let minute = 0;
 let server;
 let base;
 
@@ -88,7 +90,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use('/api', createApiRouter({
-    config: loadConfig({}), logger: silent, clerk, supabase, claude, emotion, now: () => NOW,
+    config: loadConfig({}), logger: silent, clerk, supabase, claude, emotion, now: () => NOW, limitNow: () => minute * 60_000,
   }));
   await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
   base = `http://127.0.0.1:${server.address().port}/api`;
@@ -98,6 +100,7 @@ after(() => new Promise((resolve) => server.close(resolve)));
 
 function reset({ membership = RECRUIT, answer = () => ({ data: null, error: null }), rpc = {}, claudeText = 'What helped most today?',
   claudeError = false, claudeEnabled = true, emotionResult = { status: 'skipped' } } = {}) {
+  minute++;
   Object.assign(state, {
     membership, answer, rpc, claudeText, claudeError, emotionResult,
     queries: [], rpcCalls: [], claudeCalls: [], classified: [],
