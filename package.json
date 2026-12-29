@@ -18,7 +18,9 @@
 		"start": "node src/app.js",
 		"smoke": "node scripts/smoke.js",
 		"demo-user": "node scripts/demo-user.js",
-		"test": "NODE_ENV=test node --test"
+		"test": "NODE_ENV=test node --test",
+		"lint": "eslint .",
+		"test:contract": "NODE_ENV=test node --test test/contract.test.js"
 	},
 	"dependencies": {
 		"@clerk/backend": "^3.29.0",
@@ -27,5 +29,11 @@
 		"cors": "^2.8.6",
 		"dotenv": "^17.4.2",
 		"express": "^5.2.1"
+	},
+	"devDependencies": {
+		"@eslint/js": "^10.0.1",
+		"eslint": "^10.17.0",
+		"globals": "^17.15.1",
+		"yaml": "^2.9.1"
 	}
 }

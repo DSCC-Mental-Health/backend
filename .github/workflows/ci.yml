@@ -1,0 +1,88 @@
+# Backend checks: lint, unit tests, and the contract test against the API
+# spec in the Documentation repo (api-reference/openapi.yaml).
+#
+# Runs on every pull request, every push to main, and whenever the spec
+# changes on Documentation's main (Documentation sends an "openapi-updated"
+# event; see Documentation/.github/workflows/openapi.yml).
+#
+# Render can wait for this before deploying ("Auto-Deploy: After CI Checks
+# Pass"). See Documentation/backend/how-deploys-work.md.
+#
+# To switch this off: delete this file (or disable the workflow under the
+# repo's Actions tab).
+
+name: Backend CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  repository_dispatch:
+    types: [openapi-updated]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: lint, test, contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Read-only token for the private Documentation repo. Without it the
+      # contract test is skipped with a warning (lint and tests still run).
+      DOCS_READ_TOKEN: ${{ secrets.DOCS_READ_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: backend
+
+      - name: Check out the API spec (Documentation)
+        if: env.DOCS_READ_TOKEN != ''
+        uses: actions/checkout@v6
+        with:
+          repository: DSCC-Mental-Health/Documentation
+          # The spec commit that triggered this run, or Documentation's main.
+          ref: ${{ github.event.client_payload.sha || 'main' }}
+          token: ${{ env.DOCS_READ_TOKEN }}
+          path: Documentation
+          sparse-checkout: api-reference
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install
+        working-directory: backend
+        run: npm ci
+
+      - name: Lint
+        working-directory: backend
+        run: npm run lint
+
+      - name: Unit tests
+        working-directory: backend
+        # Points the contract test at nothing so it skips itself here; it
+        # runs on its own in the next step, against the checked-out spec.
+        run: npm test
+        env:
+          OPENAPI_SPEC: /nonexistent
+
+      - name: Contract test against openapi.yaml
+        if: env.DOCS_READ_TOKEN != ''
+        working-directory: backend
+        run: npm run test:contract
+        env:
+          OPENAPI_SPEC: ${{ github.workspace }}/Documentation/api-reference/openapi.yaml
+          CONTRACT_SPEC_REQUIRED: '1'
+
+      - name: Contract test skipped
+        if: env.DOCS_READ_TOKEN == ''
+        run: echo "::warning title=Contract test skipped::Add a DOCS_READ_TOKEN secret (read access to DSCC-Mental-Health/Documentation) to check routes against openapi.yaml."

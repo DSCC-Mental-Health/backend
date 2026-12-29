@@ -43,6 +43,7 @@ function validateSettings(body, replace = false) {
   }
   if (input.displayName !== undefined && input.displayName !== null) {
     if (typeof input.displayName !== 'string' || !input.displayName.trim() || input.displayName.trim().length > 80
+        // eslint-disable-next-line no-control-regex -- rejects control characters on purpose
         || /[\u0000-\u001f\u007f]/.test(input.displayName)) {
       throw badRequest('INVALID_DISPLAY_NAME', 'Use a display name of 1 to 80 characters, or null to clear it.');
     }
