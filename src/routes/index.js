@@ -18,6 +18,7 @@ const { createJoinService } = require('../services/joinService');
 const { createProfileService } = require('../services/profileService');
 const { createAccountService } = require('../services/accountService');
 const { createEmotionClient } = require('../services/emotionClient');
+const { createLocalEmotionModel } = require('../services/localEmotionModel');
 const { createCheckinsService } = require('../services/checkinsService');
 const { createJournalService } = require('../services/journalService');
 const { insightsRoutes } = require('./insights');
@@ -48,13 +49,15 @@ function buildDeps(overrides = {}) {
       model: config.anthropicModel,
       timeoutMs: config.claudeTimeoutMs,
     }),
-    emotion: overrides.emotion || createEmotionClient({
+    emotion: overrides.emotion || (config.emotionLocalModel ? createLocalEmotionModel({
+      timeoutMs: config.emotionTimeoutMs, logger,
+    }) : createEmotionClient({
       approvedUrl: config.approvedEmotionUrl,
       token: config.emotionApiToken,
       url: config.emotionApiUrl,
       timeoutMs: config.emotionTimeoutMs,
       logger,
-    }),
+    })),
   };
 }
 

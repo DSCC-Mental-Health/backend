@@ -66,6 +66,8 @@ function loadConfig(env = process.env) {
     // could start a duplicate generation.
     insightsLeaseSeconds: Math.max(leaseSeconds, Math.ceil(claudeTimeoutMs / 1000) + 30),
 
+    // Runs Steady's own model inside this server. Off unless exactly "on".
+    emotionLocalModel: env.EMOTION_LOCAL_MODEL === 'on',
     // Only the exact self-hosted endpoint approved by the operator may receive text.
     emotionApiToken: env.EMOTION_API_TOKEN || null,
     emotionApiUrl: env.EMOTION_API_URL || null,
